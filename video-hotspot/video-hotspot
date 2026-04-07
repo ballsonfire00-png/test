@@ -1,0 +1,75 @@
+#!/bin/bash
+# Video Hotspot - Main Setup Script
+# Modular architecture with separate components
+
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LIB_DIR="$SCRIPT_DIR/lib"
+CONFIG_DIR="/etc/video-hotspot"
+LOG_FILE="/var/log/video-hotspot-setup.log"
+
+source "$LIB_DIR/colors.sh"
+source "$LIB_DIR/utils.sh"
+source "$LIB_DIR/config.sh"
+
+log_setup "Starting Video Hotspot setup"
+
+# Check root
+check_root
+
+ORIGINAL_USER=$(get_original_user)
+USER_HOME=$(eval echo ~$ORIGINAL_USER)
+
+print_header "Video Hotspot Setup"
+
+# Parse arguments or run interactive
+if [[ "$1" == "--help" || "$1" == "-h" ]]; then
+    show_help
+    exit 0
+fi
+
+parse_args "$@"
+
+if [[ ${#ARGS[@]} -eq 0 ]]; then
+    run_interactive_setup
+fi
+
+# Load configuration
+load_config
+apply_args_to_config
+
+# Run setup modules
+echo
+print_status "Running setup modules..."
+
+"$LIB_DIR/install-packages.sh"
+"$LIB_DIR/setup-wifi.sh"
+"$LIB_DIR/setup-nodogsplash.sh"
+"$LIB_DIR/setup-web-server.sh"
+"$LIB_DIR/setup-firewall.sh"
+"$LIB_DIR/create-tools.sh"
+
+show_summary() {
+    echo -e "\n${GREEN}========================================"
+    echo -e "     🎉 Setup Complete!"
+    echo -e "========================================${NC}\n"
+    echo -e "📡 SSID:            ${YELLOW}$CONFIG_SSID${NC}"
+    if [ "$CONFIG_USE_PASSWORD" = true ]; then
+        echo -e "🔑 Password:        ${YELLOW}$CONFIG_PASSWORD${NC}"
+    else
+        echo -e "🔓 Security:        ${YELLOW}OPEN (no password)${NC}"
+    fi
+    echo -e "🎬 Video folder:    ${YELLOW}$CONFIG_VIDEO_FOLDER${NC}"
+    echo -e "🌐 Gallery URL:     ${YELLOW}http://$CONFIG_GATEWAY_IP:8000/${NC}"
+    echo -e "\n${GREEN}Management Commands:${NC}"
+    echo -e "  ${CYAN}hotspot-monitor${NC}   - View connected devices and activity"
+    echo -e "  ${CYAN}hotspot-restart${NC}   - Restart all hotspot services"
+    echo -e "  ${CYAN}hotspot-uninstall${NC} - Remove Video Hotspot completely"
+    echo -e "\n${YELLOW}Add video files to '$CONFIG_VIDEO_FOLDER' and they'll appear automatically.${NC}"
+    echo -e "${GREEN}Enjoy your video hotspot!${NC}\n"
+}
+
+show_summary
+
+log_setup "Setup completed successfully"
