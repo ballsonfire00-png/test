@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AegisLink</string>
+    <string name="gateway_mode">Gateway Mode</string>
+    <string name="client_mode">Client Mode</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="enter_psk">Enter Pre-Shared Key</string>
+    <string name="scan_qr">Scan QR Code</string>
+    <string name="generate_qr">Generate QR Code</string>
+    <string name="home_ip">Home Public IP / DDNS</string>
+    <string name="port_number">Port (49152)</string>
+    <string name="start_gateway">Start Gateway</string>
+    <string name="stop_gateway">Stop Gateway</string>
+    <string name="upnp_status">UPnP Status: %1$s</string>
+    <string name="forward_port_instruction">Please forward UDP port %1$d to this device in your router.</string>
+    <string name="battery_optimization_prompt">For reliable operation, please disable battery optimization for AegisLink.</string>
+    <string name="root_detected">Root access detected. Gateway mode disabled for security.</string>
+    <string name="kill_switch_enabled">Kill Switch Active</string>
+    <string name="dns_leak_protected">DNS Leak Protection Active</string>
+    <string name="channel_name">Tunnel Service</string>
+    <string name="channel_description">Keeps tunnel connection alive</string>
+    <string name="notification_title">AegisLink Active</string>
+    <string name="notification_text">Secure tunnel is running</string>
+</resources>
