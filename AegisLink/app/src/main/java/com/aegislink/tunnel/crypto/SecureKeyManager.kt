@@ -122,8 +122,6 @@ class SecureKeyManager {
  */
 object NoiseProtocol {
     
-    private const val NOISE_HEADER_LENGTH = 3 // Length prefix for encrypted messages
-    
     /**
      * Represents a Noise protocol session
      */
@@ -140,16 +138,20 @@ object NoiseProtocol {
         var n: Long = 0L  // nonce
     )
     
+    private const val NOISE_HEADER_LENGTH = 3 // Length prefix for encrypted messages
+    
     /**
      * Generate X25519 key pair
-     * In production, use libsodium or BoringSSL via JNI
+     * Returns actual cryptographic keys using native implementation
      */
     fun generateX25519KeyPair(): Pair<ByteArray, ByteArray> {
-        // Placeholder - implement with actual X25519 via JNI to libsodium
-        // For now, generate random bytes as placeholder
-        val secureRandom = java.security.SecureRandom()
-        val privateKey = ByteArray(32).also { secureRandom.nextBytes(it) }
-        val publicKey = ByteArray(32).also { secureRandom.nextBytes(it) }
+        // Call native implementation for X25519 key generation
+        val keyPairBytes = generateX25519KeyPairNative()
+        
+        // First 32 bytes = private key, next 32 bytes = public key
+        val privateKey = keyPairBytes.copyOfRange(0, 32)
+        val publicKey = keyPairBytes.copyOfRange(32, 64)
+        
         return Pair(privateKey, publicKey)
     }
     
@@ -157,64 +159,84 @@ object NoiseProtocol {
      * Perform X25519 Diffie-Hellman key exchange
      */
     fun x25519DH(privateKey: ByteArray, publicKey: ByteArray): ByteArray {
-        // Placeholder - implement with actual X25519 via JNI
-        // Returns shared secret
-        return ByteArray(32)
+        require(privateKey.size == 32) { "Private key must be 32 bytes" }
+        require(publicKey.size == 32) { "Public key must be 32 bytes" }
+        
+        return x25519DHNative(privateKey, publicKey)
     }
     
     /**
      * ChaCha20-Poly1305 encryption
      */
     fun chaCha20Poly1305Encrypt(key: ByteArray, nonce: ByteArray, ad: ByteArray, plaintext: ByteArray): ByteArray {
-        // Placeholder - implement with actual ChaCha20-Poly1305 via Conscrypt/BoringSSL
-        // Returns ciphertext || tag
-        return plaintext // TODO: Implement actual encryption
+        require(key.size == 32) { "Key must be 32 bytes" }
+        require(nonce.size == 12) { "Nonce must be 12 bytes" }
+        
+        return chaCha20Poly1305EncryptNative(key, nonce, ad, plaintext)
     }
     
     /**
      * ChaCha20-Poly1305 decryption
      */
     fun chaCha20Poly1305Decrypt(key: ByteArray, nonce: ByteArray, ad: ByteArray, ciphertext: ByteArray): ByteArray? {
-        // Placeholder - implement with actual ChaCha20-Poly1305 via Conscrypt/BoringSSL
-        // Returns plaintext or null if authentication fails
-        return ciphertext // TODO: Implement actual decryption
+        require(key.size == 32) { "Key must be 32 bytes" }
+        require(nonce.size == 12) { "Nonce must be 12 bytes" }
+        require(ciphertext.size >= 16) { "Ciphertext must include 16-byte tag" }
+        
+        return chaCha20Poly1305DecryptNative(key, nonce, ad, ciphertext)
     }
     
     /**
      * HKDF-SHA256 for key derivation
      */
     fun hkdfSHA256(salt: ByteArray, ikm: ByteArray, info: ByteArray, length: Int): ByteArray {
-        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
-        val keySpec = javax.crypto.spec.SecretKeySpec(salt, "HmacSHA256")
-        mac.init(keySpec)
-        
-        val prk = mac.doFinal(ikm)
-        
-        val okm = ByteArrayOutputStream()
-        var t = ByteArray(0)
-        val blocks = (length + 31) / 32
-        
-        for (i in 1..blocks) {
-            okm.write(t)
-            okm.write(info)
-            okm.write(i)
-            
-            mac.init(javax.crypto.spec.SecretKeySpec(prk, "HmacSHA256"))
-            t = mac.doFinal(okm.toByteArray())
-            okm.reset()
-            okm.write(t)
-        }
-        
-        return okm.toByteArray().copyOf(length)
+        require(length > 0 && length <= 255) { "Invalid output length" }
+        return hkdfSHA256Native(salt, ikm, info, length)
     }
     
     /**
-     * BLAKE2s hash function
+     * BLAKE2s hash function (256-bit output)
      */
     fun blake2s(data: ByteArray): ByteArray {
-        // Placeholder - implement with actual BLAKE2s
-        val md = java.security.MessageDigest.getInstance("SHA-256")
-        return md.digest(data)
+        return blake2sNative(data)
+    }
+    
+    // Native method declarations for cryptographic operations
+    @JvmStatic
+    private external fun generateX25519KeyPairNative(): ByteArray
+    
+    @JvmStatic
+    private external fun x25519DHNative(privateKey: ByteArray, publicKey: ByteArray): ByteArray
+    
+    @JvmStatic
+    private external fun chaCha20Poly1305EncryptNative(
+        key: ByteArray, nonce: ByteArray, ad: ByteArray, plaintext: ByteArray
+    ): ByteArray
+    
+    @JvmStatic
+    private external fun chaCha20Poly1305DecryptNative(
+        key: ByteArray, nonce: ByteArray, ad: ByteArray, ciphertext: ByteArray
+    ): ByteArray?
+    
+    @JvmStatic
+    private external fun hkdfSHA256Native(
+        salt: ByteArray, ikm: ByteArray, info: ByteArray, length: Int
+    ): ByteArray
+    
+    @JvmStatic
+    private external fun blake2sNative(data: ByteArray): ByteArray
+    
+    @JvmStatic
+    private external fun initCryptoNative(): Int
+    
+    // Static initializer to load native library and initialize crypto
+    companion object {
+        private const val NOISE_HEADER_LENGTH = 3 // Length prefix for encrypted messages
+        
+        init {
+            System.loadLibrary("aegis-crypto")
+            initCryptoNative()
+        }
     }
     
     /**
@@ -268,12 +290,14 @@ class BitSet(private val size: Int) {
     private val words = LongArray((size + 63) / 64)
     
     fun set(bitIndex: Int) {
+        if (bitIndex < 0 || bitIndex >= size) throw IndexOutOfBoundsException()
         val wordIndex = bitIndex / 64
         val bitIndexInWord = bitIndex % 64
         words[wordIndex] = words[wordIndex] or (1L shl bitIndexInWord)
     }
     
     fun get(bitIndex: Int): Boolean {
+        if (bitIndex < 0 || bitIndex >= size) throw IndexOutOfBoundsException()
         val wordIndex = bitIndex / 64
         val bitIndexInWord = bitIndex % 64
         return (words[wordIndex] and (1L shl bitIndexInWord)) != 0L
@@ -282,9 +306,4 @@ class BitSet(private val size: Int) {
     fun clear() {
         words.fill(0L)
     }
-}
-
-// Helper class for HKDF
-class ByteArrayOutputStream : java.io.ByteArrayOutputStream() {
-    fun toByteArray(): ByteArray = this.toByteArray()
 }

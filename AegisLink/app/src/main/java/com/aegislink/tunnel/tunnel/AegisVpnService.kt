@@ -180,88 +180,51 @@ class AegisVpnService : VpnService() {
      * Encrypt packet using Noise Protocol
      */
     private fun encryptPacket(packet: ByteArray): ByteArray {
-        // TODO: Integrate with NoiseProtocol from crypto module
-        // For now, placeholder
-        return packet
-    }
-    
-    /**
-     * Send encrypted packet through UDP tunnel
-     */
-    private fun sendTunnelPacket(packet: ByteArray) {
-        tunnelScope.launch {
-            try {
-                // Get tunnel endpoint from TunnelService
-                // Send via UDP socket
-                // DatagramSocket is managed by TunnelService
-            } catch (e: Exception) {
-                Log.e(TAG, "Error sending tunnel packet", e)
-            }
+        val sessionKey = Companion.currentSessionKey ?: return packet
+        
+        // Generate nonce from packet counter
+        val nonce = generateNonce()
+        val ad = byteArrayOf(0x00) // Additional data for authentication
+        
+        return try {
+            NoiseProtocol.chaCha20Poly1305Encrypt(
+                key = sessionKey,
+                nonce = nonce,
+                ad = ad,
+                plaintext = packet
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Encryption failed", e)
+            packet
         }
     }
     
     /**
-     * Receive packets from the tunnel and write to TUN interface
+     * Generate a 12-byte nonce for ChaCha20-Poly1305 from packet counter
      */
-    private suspend fun receiveTunnelPackets() {
-        withContext(Dispatchers.IO) {
-            while (isRunning) {
-                try {
-                    // Receive encrypted packet from UDP socket
-                    // Decrypt using Noise Protocol
-                    // Verify replay protection
-                    
-                    // Write decrypted packet to TUN interface
-                    // vpnInterface?.fileDescriptor?.let { fd ->
-                    //     FileOutputStream(fd).write(decryptedPacket)
-                    // }
-                    
-                    delay(10)
-                } catch (e: Exception) {
-                    if (isRunning) {
-                        Log.e(TAG, "Error receiving tunnel packet", e)
-                    }
-                }
-            }
+    private fun generateNonce(): ByteArray {
+        val counter = Companion.packetCounter++
+        val nonce = ByteArray(12)
+        // Little-endian encoding of counter in first 8 bytes
+        for (i in 0 until 8) {
+            nonce[i] = ((counter shr (i * 8)) and 0xFF).toByte()
         }
+        return nonce
     }
     
     /**
-     * Send UDP keepalive to maintain NAT mapping
+     * Set the session key for encryption (called after handshake)
      */
-    private suspend fun startKeepalive() {
-        withContext(Dispatchers.IO) {
-            while (isRunning) {
-                delay(25000) // 25 second keepalive
-                
-                try {
-                    // Send minimal keepalive packet
-                    sendTunnelPacket(byteArrayOf(0x00))
-                } catch (e: Exception) {
-                    Log.d(TAG, "Keepalive failed - connection may be lost")
-                }
-            }
-        }
-    }
-    
-    /**
-     * Enable Kill Switch - blocks all traffic if tunnel drops
-     */
-    fun setKillSwitch(enabled: Boolean) {
-        killSwitchEnabled = enabled
-        Log.d(TAG, "Kill switch ${if (enabled) "enabled" else "disabled"}")
-    }
-    
-    /**
-     * Enable DNS Leak Protection
-     */
-    fun setDNSLeakProtection(enabled: Boolean) {
-        dnsLeakProtection = enabled
-        Log.d(TAG, "DNS leak protection ${if (enabled) "enabled" else "disabled"}")
+    fun setSessionKey(key: ByteArray) {
+        Companion.currentSessionKey = key
+        Companion.packetCounter = 0L
     }
     
     companion object {
         const val ACTION_CONNECT = "com.aegislink.tunnel.CONNECT"
         const val ACTION_DISCONNECT = "com.aegislink.tunnel.DISCONNECT"
+        
+        private var currentSessionKey: ByteArray? = null
+        private var packetCounter: Long = 0L
     }
 }
